@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shared Bingo Game</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #111827; color: white; text-align: center; margin: 0; padding: 24px; }
+    h1 { margin-bottom: 8px; font-size: 48px; letter-spacing: 4px; }
+    input { padding: 11px; border-radius: 8px; border: 2px solid #374151; font-size: 16px; margin: 5px; }
+    button { background: #7c3aed; color: white; border: none; padding: 12px 18px; border-radius: 8px; font-size: 16px; cursor: pointer; margin: 5px; }
+    button:hover { background: #6d28d9; }
+    button:disabled { background: #6b7280; cursor: not-allowed; opacity: .7; }
+    .panel { background: #1f2937; border: 2px solid #374151; border-radius: 16px; max-width: 850px; margin: 20px auto; padding: 20px; }
+    #currentCall { font-size: 64px; font-weight: bold; color: #facc15; margin: 15px 0; min-height: 78px; }
+    .called-numbers { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 15px; }
+    .called-number { background: #374151; border-radius: 999px; padding: 8px 12px; font-weight: bold; }
+    .cards-wrapper { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; margin-top: 20px; }
+    .player-card { background: #1f2937; padding: 14px; border-radius: 16px; border: 2px solid #374151; }
+    .player-card h3 { margin: 0 0 10px; font-size: 24px; }
+    .randomize-button { background: #2563eb; margin-bottom: 12px; }
+    .remove-button { background: #dc2626; }
+    .bingo-card { display: grid; grid-template-columns: repeat(5, 74px); justify-content: center; gap: 6px; }
+    .header-cell, .cell { width: 74px; height: 74px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-weight: bold; user-select: none; }
+    .header-cell { background: #4c1d95; font-size: 28px; }
+    .cell { background: #f9fafb; color: #111827; font-size: 22px; border: 3px solid transparent; }
+    .cell.marked { background: #22c55e; color: white; border-color: #bbf7d0; }
+    .free { background: #f59e0b; color: white; }
+    .winner { border-color: #facc15; box-shadow: 0 0 18px rgba(250, 204, 21, .75); }
+    #message { font-size: 24px; font-weight: bold; margin-top: 15px; color: #facc15; }
+    #winnerHistory { text-align: left; max-width: 500px; margin: 15px auto 0; color: #f9fafb; }
+  </style>
+</head>
+<body>
+  <h1>BINGO</h1>
+
+  <div class="panel">
+    <h2>Join / Setup</h2>
+    <input id="playerName" type="text" placeholder="Enter player name" />
+    <button onclick="addPlayer()">Add Player</button>
+    <button id="startButton" onclick="startGame()">Start Game</button>
+    <button onclick="createNewGame()">Create New Game</button>
+  </div>
+
+  <div class="panel">
+    <h2>Number Caller</h2>
+    <div id="currentCall">Not Started</div>
+    <div id="drawCount">0 of 75 numbers called</div>
+    <button id="callButton" onclick="callNumber()">Call Random Number</button>
+    <div id="calledNumbers" class="called-numbers"></div>
+  </div>
+
+  <div id="message"></div>
+  <div id="cardsWrapper" class="cards-wrapper"></div>
+
+  <div class="panel">
+    <h2>Winner History</h2>
+    <ol id="winnerHistory"></ol>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const cardsWrapper = document.getElementById("cardsWrapper");
+    const message = document.getElementById("message");
+    const currentCall = document.getElementById("currentCall");
+    const drawCount = document.getElementById("drawCount");
+    const calledNumbersDiv = document.getElementById("calledNumbers");
+    const winnerHistory = document.getElementById("winnerHistory");
+    const callButton = document.getElementById("callButton");
+    const startButton = document.getElementById("startButton");
+
+    function addPlayer() {
+      const input = document.getElementById("playerName");
+      socket.emit("addPlayer", input.value);
+      input.value = "";
+    }
+
+    function startGame() { socket.emit("startGame"); }
+    function createNewGame() { socket.emit("createNewGame"); }
+    function callNumber() { socket.emit("callNumber"); }
+    function randomizeCard(playerId) { socket.emit("randomizeCard", playerId); }
+    function removePlayer(playerId) { socket.emit("removePlayer", playerId); }
+
+    socket.on("stateUpdated", state => render(state));
+
+    function render(state) {
+      currentCall.textContent = state.currentCall;
+      drawCount.textContent = `${state.calledNumbers.length} of 75 numbers called`;
+      message.textContent = state.message || "";
+
+      callButton.disabled = !state.gameStarted || state.gameLocked;
+      startButton.disabled = state.gameStarted || state.players.length === 0;
+
+      calledNumbersDiv.innerHTML = "";
+      state.calledNumbers.forEach(call => {
+        const span = document.createElement("span");
+        span.className = "called-number";
+        span.textContent = call;
+        calledNumbersDiv.appendChild(span);
+      });
+
+      cardsWrapper.innerHTML = "";
+      state.players.forEach(player => {
+        cardsWrapper.appendChild(buildPlayerCard(player, state));
+      });
+
+      winnerHistory.innerHTML = "";
+      state.winnerHistory.forEach(winner => {
+        const li = document.createElement("li");
+        li.textContent = winner;
+        winnerHistory.appendChild(li);
+      });
+    }
+
+    function buildPlayerCard(player, state) {
+      const playerCard = document.createElement("div");
+      playerCard.className = "player-card";
+      if (player.isWinner) playerCard.classList.add("winner");
+
+      const title = document.createElement("h3");
+      title.textContent = player.name;
+
+      const randomizeButton = document.createElement("button");
+      randomizeButton.className = "randomize-button";
+      randomizeButton.textContent = "Randomize My Card";
+      randomizeButton.disabled = state.gameStarted || state.gameLocked;
+      randomizeButton.onclick = () => randomizeCard(player.id);
+
+      const removeButton = document.createElement("button");
+      removeButton.className = "remove-button";
+      removeButton.textContent = "Remove";
+      removeButton.disabled = state.gameStarted;
+      removeButton.onclick = () => removePlayer(player.id);
+
+      const card = document.createElement("div");
+      card.className = "bingo-card";
+
+      ["B", "I", "N", "G", "O"].forEach(letter => {
+        const header = document.createElement("div");
+        header.className = "header-cell";
+        header.textContent = letter;
+        card.appendChild(header);
+      });
+
+      player.card.forEach(row => {
+        row.forEach(cellData => {
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          cell.textContent = cellData.value;
+
+          if (cellData.marked) cell.classList.add("marked");
+          if (cellData.value === "FREE") cell.classList.add("free");
+
+          card.appendChild(cell);
+        });
+      });
+
+      playerCard.appendChild(title);
+      playerCard.appendChild(randomizeButton);
+      playerCard.appendChild(removeButton);
+      playerCard.appendChild(card);
+
+      return playerCard;
+    }
+  </script>
+</body>
+</html>

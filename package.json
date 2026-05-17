@@ -1,0 +1,16 @@
+{
+  "name": "bingo-render-ready",
+  "version": "1.0.0",
+  "description": "Shared multiplayer bingo game using Express and Socket.IO, ready for Render",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.18.3",
+    "socket.io": "^4.7.5"
+  }
+}
